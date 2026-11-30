@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operator Laplace'a</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 0; color: #222; background: #fff; }
+  header { padding: 14px 24px; border-bottom: 1px solid #ccc; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  main { padding: 20px 24px; max-width: 1300px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: end; padding-bottom: 16px; border-bottom: 1px solid #ddd; }
+  label { display: block; font-size: 13px; margin-bottom: 4px; color: #555; }
+  input[type=range] { width: 200px; }
+  select, input[type=file] { font: inherit; }
+  button { font: inherit; padding: 6px 16px; border: 1px solid #444; background: #444; color: #fff; cursor: pointer; }
+  button:hover { background: #222; }
+  button.plain { background: #fff; color: #222; border-color: #999; }
+  button.plain:hover { background: #f0f0f0; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #1f5fbf; outline-offset: 2px; }
+  #error { color: #b00020; margin-top: 12px; min-height: 1em; }
+  .images { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+  .images figure { margin: 0; }
+  .images img { width: 100%; border: 1px solid #ccc; display: block; }
+  figcaption { font-size: 13px; margin-top: 4px; color: #555; display: flex; justify-content: space-between; align-items: center; }
+  #hist { max-width: 800px; width: 100%; margin-top: 20px; border: 1px solid #ccc; }
+  table { border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 5px 14px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #f4f4f4; font-weight: 600; }
+  #results { display: none; }
+  @media (max-width: 800px) { .images { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Poprawa ostrosci obrazu operatorem Laplace'a</h1></header>
+<main>
+  <div class="controls">
+    <div><label for="file">Obraz (PNG, BMP, TIFF)</label><input id="file" type="file" accept="image/*"></div>
+    <div>
+      <label for="c">Sila c: <span id="cval">1.0</span></label>
+      <input id="c" type="range" min="0" max="3" step="0.1" value="1">
+    </div>
+    <div>
+      <label for="kernel">Jadro</label>
+      <select id="kernel"><option value="4">4 sasiadow (-4)</option><option value="8">8 sasiadow (-8)</option></select>
+    </div>
+    <button id="run">Przetworz</button>
+  </div>
+  <div id="error" role="alert"></div>
+
+  <div id="results">
+    <div class="images">
+      <figure><img id="img-original" alt="Oryginal"><figcaption>Oryginal</figcaption></figure>
+      <figure><img id="img-spatial" alt="Dziedzina obrazu"><figcaption>Dziedzina obrazu <button class="plain" data-save="spatial">Zapisz PNG</button></figcaption></figure>
+      <figure><img id="img-frequency" alt="Dziedzina czestotliwosci"><figcaption>Dziedzina czestotliwosci <button class="plain" data-save="frequency">Zapisz PNG</button></figcaption></figure>
+    </div>
+    <img id="hist" alt="Znormalizowane histogramy">
+    <table>
+      <tr><th></th><th>Oryginal</th><th>Dziedzina obrazu</th><th>Dziedzina czestotliwosci</th></tr>
+      <tr><td>Ostrosc (wariancja laplasjanu)</td><td id="s0"></td><td id="s1"></td><td id="s2"></td></tr>
+      <tr><td>Kontrast (odch. std jasnosci)</td><td id="k0"></td><td id="k1"></td><td id="k2"></td></tr>
+      <tr><td>Srednia roznica obu metod (MAE)</td><td colspan="3" id="mae"></td></tr>
+    </table>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const cInput = $("c");
+  cInput.addEventListener("input", () => $("cval").textContent = Number(cInput.value).toFixed(1));
+
+  $("run").addEventListener("click", async () => {
+    $("error").textContent = "";
+    const file = $("file").files[0];
+    if (!file) { $("error").textContent = "Wybierz plik obrazu."; return; }
+    const fd = new FormData();
+    fd.append("image", file);
+    fd.append("c", cInput.value);
+    fd.append("kernel", $("kernel").value);
+    $("run").disabled = true; $("run").textContent = "Liczenie...";
+    try {
+      const res = await fetch("/process", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) { $("error").textContent = data.error || "Blad."; return; }
+      for (const k of ["original", "spatial", "frequency"]) $("img-" + k).src = "data:image/png;base64," + data[k];
+      $("hist").src = "data:image/png;base64," + data.histogram;
+      for (let i = 0; i < 3; i++) {
+        $("s" + i).textContent = data.stats.sharpness[i].toFixed(1);
+        $("k" + i).textContent = data.stats.contrast[i].toFixed(2);
+      }
+      $("mae").textContent = data.stats.mae.toFixed(3);
+      $("results").style.display = "block";
+    } catch (e) {
+      $("error").textContent = "Blad polaczenia z serwerem.";
+    } finally {
+      $("run").disabled = false; $("run").textContent = "Przetworz";
+    }
+  });
+
+  document.querySelectorAll("[data-save]").forEach(btn => btn.addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = $("img-" + btn.dataset.save).src;
+    a.download = "wynik_" + btn.dataset.save + ".png";
+    a.click();
+  }));
+</script>
+</body>
+</html>
