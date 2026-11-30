@@ -20,12 +20,19 @@ KERNELS = {
 
 
 def laplace_spatial(img, kernel, c):
-    """g = f - c * Laplacian(f), kazdy kanal osobno, obliczenia w float."""
-    out = np.empty_like(img)
-    for ch in range(img.shape[2]):
-        lap = convolve(img[:, :, ch], kernel, mode="reflect")
-        out[:, :, ch] = img[:, :, ch] - c * lap
-    return out
+    """Apply the Laplacian once to the HSV value channel."""
+    rgb = Image.fromarray(np.rint(img).astype(np.uint8))
+    hsv = np.asarray(rgb.convert("HSV"), dtype=np.float32)
+
+    value = hsv[:, :, 2]
+    lap = convolve(value, kernel, mode="reflect")
+    hsv[:, :, 2] = np.clip(value - c * lap, 0, 255)
+
+    result = Image.fromarray(
+        np.rint(hsv).astype(np.uint8),
+        mode="HSV",
+    ).convert("RGB")
+    return np.asarray(result, dtype=np.float32)
 
 
 def laplace_frequency(img, c):
@@ -48,12 +55,13 @@ def to_gray(img):
 
 
 def sharpness(img):
-    """Wariancja laplasjanu jasnosci - im wieksza, tym ostrzejszy obraz."""
-    return float(convolve(to_gray(img), KERNELS["4"], mode="reflect").var())
+    """Normalized variance of the luminance Laplacian."""
+    gray = to_gray(img) / 255
+    return float(convolve(gray, KERNELS["4"], mode="reflect").var())
 
 
 def contrast(img):
-    return float(to_gray(img).std())
+    return float(to_gray(img).std() / 255)
 
 
 def to_png_b64(arr_uint8):
@@ -95,12 +103,13 @@ def process():
     except Exception:
         return jsonify(error="Nie mozna odczytac pliku jako obrazu."), 400
 
-    c = float(request.form.get("c", 1.0))
+    c_spatial = float(request.form.get("c_spatial", 1.0))
+    c_frequency = float(request.form.get("c_frequency", 0.1))
     kernel = KERNELS.get(request.form.get("kernel", "4"), KERNELS["4"])
 
     img = np.asarray(original, dtype=np.float32)
-    spatial = np.clip(laplace_spatial(img, kernel, c), 0, 255)
-    freq = np.clip(laplace_frequency(img, c), 0, 255)
+    spatial = np.clip(laplace_spatial(img, kernel, c_spatial), 0, 255)
+    freq = np.clip(laplace_frequency(img, c_frequency), 0, 255)
 
     diff = np.abs(spatial - freq)
 
@@ -108,7 +117,7 @@ def process():
     stats = {
         "sharpness": [sharpness(r) for r in results],
         "contrast": [contrast(r) for r in results],
-        "mae": float(diff.mean()),
+        "mae": float(diff.mean() / 255),
     }
 
     return jsonify(

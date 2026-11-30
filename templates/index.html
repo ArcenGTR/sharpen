@@ -38,12 +38,16 @@
   <div class="controls">
     <div><label for="file">Obraz (PNG, BMP, TIFF)</label><input id="file" type="file" accept="image/*"></div>
     <div>
-      <label for="c">Sila c: <span id="cval">1.0</span></label>
-      <input id="c" type="range" min="0" max="3" step="0.1" value="1">
+      <label for="c-spatial">Siła c — dziedzina obrazu: <span id="cval-spatial">1</span></label>
+      <input id="c-spatial" type="range" min="0" max="6" step="0.1" value="1">
     </div>
     <div>
-      <label for="kernel">Jadro</label>
-      <select id="kernel"><option value="4">4 sasiadow (-4)</option><option value="8">8 sasiadow (-8)</option></select>
+      <label for="kernel">Jądro — dziedzina obrazu</label>
+      <select id="kernel"><option value="4">4 sąsiadów (-4)</option><option value="8">8 sąsiadów (-8)</option></select>
+    </div>
+    <div>
+      <label for="c-frequency">Siła c — dziedzina częstotliwości: <span id="cval-frequency">1</span></label>
+      <input id="c-frequency" type="range" min="0" max="6" step="0.1" value="1">
     </div>
     <button id="run">Przetworz</button>
   </div>
@@ -58,16 +62,18 @@
     <img id="hist" alt="Znormalizowane histogramy">
     <table>
       <tr><th></th><th>Oryginal</th><th>Dziedzina obrazu</th><th>Dziedzina czestotliwosci</th></tr>
-      <tr><td>Ostrosc (wariancja laplasjanu)</td><td id="s0"></td><td id="s1"></td><td id="s2"></td></tr>
-      <tr><td>Kontrast (odch. std jasnosci)</td><td id="k0"></td><td id="k1"></td><td id="k2"></td></tr>
-      <tr><td>Srednia roznica obu metod (MAE)</td><td colspan="3" id="mae"></td></tr>
+      <tr><td>Ostrość (znormalizowana wariancja Laplasjanu)</td><td id="s0"></td><td id="s1"></td><td id="s2"></td></tr>
+      <tr><td>Kontrast (znormalizowane odchylenie jasności, 0–1)</td><td id="k0"></td><td id="k1"></td><td id="k2"></td></tr>
+      <tr><td>Średnia różnica metod (znormalizowane MAE, 0–1)</td><td colspan="3" id="mae"></td></tr>
     </table>
   </div>
 </main>
 <script>
   const $ = id => document.getElementById(id);
-  const cInput = $("c");
-  cInput.addEventListener("input", () => $("cval").textContent = Number(cInput.value).toFixed(1));
+  const cSpatial = $("c-spatial");
+  const cFrequency = $("c-frequency");
+  cSpatial.addEventListener("input", () => $("cval-spatial").textContent = cSpatial.value);
+  cFrequency.addEventListener("input", () => $("cval-frequency").textContent = cFrequency.value);
 
   $("run").addEventListener("click", async () => {
     $("error").textContent = "";
@@ -75,7 +81,8 @@
     if (!file) { $("error").textContent = "Wybierz plik obrazu."; return; }
     const fd = new FormData();
     fd.append("image", file);
-    fd.append("c", cInput.value);
+    fd.append("c_spatial", cSpatial.value);
+    fd.append("c_frequency", cFrequency.value);
     fd.append("kernel", $("kernel").value);
     $("run").disabled = true; $("run").textContent = "Liczenie...";
     try {
@@ -85,10 +92,10 @@
       for (const k of ["original", "spatial", "frequency"]) $("img-" + k).src = "data:image/png;base64," + data[k];
       $("hist").src = "data:image/png;base64," + data.histogram;
       for (let i = 0; i < 3; i++) {
-        $("s" + i).textContent = data.stats.sharpness[i].toFixed(1);
-        $("k" + i).textContent = data.stats.contrast[i].toFixed(2);
+        $("s" + i).textContent = data.stats.sharpness[i].toFixed(4);
+        $("k" + i).textContent = data.stats.contrast[i].toFixed(4);
       }
-      $("mae").textContent = data.stats.mae.toFixed(3);
+      $("mae").textContent = data.stats.mae.toFixed(4);
       $("results").style.display = "block";
     } catch (e) {
       $("error").textContent = "Blad polaczenia z serwerem.";

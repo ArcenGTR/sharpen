@@ -9,4 +9,3 @@ else
 fi
 
 python app.py
-read -r -p "Press Enter..."
